@@ -69,6 +69,14 @@ ol.seats li .name { flex: 1; }
 .tag.gold { background: var(--gold); color: #2b2100; }
 .check { display: flex; gap: 10px; align-items: center; padding: 6px 0; text-transform: none; font-size: 15px; color: var(--ink); letter-spacing: 0; }
 .check input { width: 20px; height: 20px; }
+.setting { margin-top: 12px; }
+.setting select {
+  width: 100%; padding: 10px; font-size: 16px; border-radius: 10px; border: 2px solid transparent;
+  background: var(--card); color: #222; outline: none;
+}
+.setting select:focus { border-color: var(--gold); }
+.setting select:disabled { opacity: .7; }
+.setting .hint { margin-top: 4px; }
 
 /* ---------- Game ---------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
