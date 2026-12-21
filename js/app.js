@@ -9,6 +9,8 @@
     '🐶', '🐱', '🐰', '🐨', '🦖', '🐢', '🦈', '🐝', '🤠', '👑', '🎩', '😎',
     '🤓', '👻', '🤖', '👽', '🎃', '🍕', '🌮', '🚀'];
 
+  const BOT_NAMES = ['Robo Rita', 'Chip', 'Sprocket', 'Gizmo', 'Bolt', 'Pixel', 'Widget', 'Cog'];
+
   // ---------- identity (kept on this device) ----------
   const store = Net.mode === 'local' ? sessionStorage : localStorage; // local mode: one player per tab
   function myId() {
@@ -160,6 +162,42 @@
       onState.wasMine = mine;
     } else document.title = 'JERK';
     render();
+    scheduleBot(s);
+  }
+
+  // ---------- Bot players ----------
+  // The host's phone makes the bots' moves after a short pause. If the host's
+  // phone is asleep or closed, any other phone at the table steps in.
+  function scheduleBot(s) {
+    clearTimeout(scheduleBot.t);
+    const g = s.game;
+    if (!g || (g.phase !== 'bidding' && g.phase !== 'playing')) return;
+    const r = g.round;
+    const p = g.players[r.turn];
+    if (!p || !p.bot) return;
+    const step = [g.id, g.roundIndex, g.phase, r.turn, r.bidsPlaced, r.trick.length, r.hands[r.turn].length].join(':');
+    let wait = g.phase === 'bidding' ? 1100 : 1300;
+    if (g.phase === 'bidding' && r.bidsPlaced === 0) wait += 2300; // let the shuffle finish
+    if (g.phase === 'playing' && r.trick.length === 0 && r.lastTrick) wait += 900; // time to see the last trick
+    if (s.lobby.hostId !== ME) wait += 6000 + Math.random() * 2000;
+    scheduleBot.t = setTimeout(() => botMove(step), wait);
+  }
+  async function botMove(step) {
+    if (!session || !session.state) return;
+    try {
+      await session.mutate((st) => {
+        const g = st.game;
+        const r = g && g.round;
+        // Someone else already moved for this bot: change nothing.
+        if (!g || [g.id, g.roundIndex, g.phase, r.turn, r.bidsPlaced, r.trick.length, r.hands[r.turn].length].join(':') !== step) {
+          throw new Error('stale');
+        }
+        if (g.phase === 'bidding') E.placeBid(g, E.botBid(g));
+        else E.playCard(g, E.botPlay(g));
+      });
+    } catch (e) { /* stale or a sync error; the next state change reschedules */ }
+    render();
+    if (session && session.state) scheduleBot(session.state);
   }
 
   // ---------- Shuffle animation ----------
@@ -210,13 +248,14 @@
       </div>
       <div class="panel">
         <h3>Players (${n})</h3>
-        <p class="hint">Seats go in this order around the table.${isHost ? ' Use the arrows to match where people sit.' : ''}</p>
+        <p class="hint">Seats go in this order around the table.${isHost ? ' Use the arrows to match where people sit. Bots bid and play on their own.' : ''}</p>
         <ol class="seats">${L.players.map((p, i) => `
-          <li><span class="name">${who(p)}${p.id === L.hostId ? '<span class="tag gold">host</span>' : ''}${p.id === ME ? '<span class="tag">you</span>' : ''}</span>
+          <li><span class="name">${who(p)}${p.id === L.hostId ? '<span class="tag gold">host</span>' : ''}${p.id === ME ? '<span class="tag">you</span>' : ''}${p.bot ? '<span class="tag">bot</span>' : ''}</span>
           ${isHost ? `<button class="secondary small" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button>
             <button class="secondary small" data-down="${i}" ${i === n - 1 ? 'disabled' : ''}>▼</button>
             ${p.id !== ME ? `<button class="secondary small" data-kick="${i}">✕</button>` : ''}` : ''}</li>`).join('')}
         </ol>
+        ${isHost ? `<button class="secondary small" id="addbot" ${n >= 52 ? 'disabled' : ''}>🤖 Add a bot player</button>` : ''}
       </div>
       <div class="panel">
         <h3>Rules</h3>
@@ -239,13 +278,21 @@
     $app.querySelectorAll('[data-up]').forEach((b) => b.onclick = () => move(+b.dataset.up, +b.dataset.up - 1));
     $app.querySelectorAll('[data-down]').forEach((b) => b.onclick = () => move(+b.dataset.down, +b.dataset.down + 1));
     $app.querySelectorAll('[data-kick]').forEach((b) => b.onclick = () => act((st) => { st.lobby.players.splice(+b.dataset.kick, 1); }));
+    document.getElementById('addbot').onclick = () => act((st) => {
+      if (st.game) return;
+      const ps = st.lobby.players;
+      if (ps.length >= 52) throw new Error('This game is full (52 players)');
+      const used = new Set(ps.map((p) => p.name));
+      const name = BOT_NAMES.find((nm) => !used.has(nm)) || 'Bot ' + (ps.filter((p) => p.bot).length + 1);
+      ps.push({ id: 'bot-' + Math.random().toString(36).slice(2, 8), name, avatar: '🤖', bot: true });
+    });
     document.getElementById('follow').onchange = (e) => act((st) => { st.lobby.rules.mustFollowSuit = e.target.checked; });
     const start = document.getElementById('start');
     if (start) start.onclick = () => act((st) => {
       if (st.game) return;
       const ps = st.lobby.players;
       const g = E.newGame(ps.map((p) => p.name), st.lobby.rules);
-      g.players = ps.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
+      g.players = ps.map((p) => (p.bot ? { id: p.id, name: p.name, avatar: p.avatar, bot: true } : { id: p.id, name: p.name, avatar: p.avatar }));
       g.id = Math.random().toString(36).slice(2, 8);
       E.startRound(g);
       st.game = g;

@@ -10,6 +10,10 @@ A website for playing JERK, our family trick-taking card game, each on your own 
 4. Bid when it's your turn, then tap a highlighted card to play it. The table at the bottom shows every player's bid, tricks taken and score.
 5. After each round anyone can tap **Deal round N** to continue. **Scoreboard** shows the full history.
 
+### Playing with bots
+
+In the lobby the host can tap **🤖 Add a bot player** to fill a seat with a computer player (tap it again for more). Bots sit in the seat order like everyone else, so the arrows move them and ✕ removes them. During the game a bot bids and plays on its own after a short pause: it bids how many tricks its hand looks good for, then tries to take exactly that many. The host's phone makes the bots' moves; if the host's phone is asleep or closed, another phone at the table takes over after a few seconds. You can play with as few as one person and one bot.
+
 If a phone falls asleep or the page is closed, just open the site again: it rejoins the same game.
 
 ## Rules used
@@ -35,7 +39,7 @@ Games are stored in the free Supabase project **JERK** (table `jerk_games`). The
 
 - `index.html`: the page
 - `css/style.css`: the look, including the shuffle and deal animations
-- `js/engine.js`: the game rules (deck, dealing schedule, bidding, tricks, scoring)
+- `js/engine.js`: the game rules (deck, dealing schedule, bidding, tricks, scoring) and the bot players' strategy
 - `js/net.js`: syncing game state between phones
 - `js/app.js`: the screens
 - `js/config.js`: Supabase settings
