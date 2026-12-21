@@ -10,6 +10,11 @@
     '🤓', '👻', '🤖', '👽', '🎃', '🍕', '🌮', '🚀'];
 
   const BOT_NAMES = ['Robo Rita', 'Chip', 'Sprocket', 'Gizmo', 'Bolt', 'Pixel', 'Widget', 'Cog'];
+  const BOT_LEVEL_INFO = {
+    easy: { label: 'Easy', about: 'Bids loosely and sometimes plays a careless card.' },
+    normal: { label: 'Normal', about: 'Judges its own hand and tries to take exactly its bid.' },
+    hard: { label: 'Hard', about: 'Remembers the cards played and thinks ahead before each bid and card.' },
+  };
 
   // ---------- identity (kept on this device) ----------
   const store = Net.mode === 'local' ? sessionStorage : localStorage; // local mode: one player per tab
@@ -192,8 +197,8 @@
         if (!g || [g.id, g.roundIndex, g.phase, r.turn, r.bidsPlaced, r.trick.length, r.hands[r.turn].length].join(':') !== step) {
           throw new Error('stale');
         }
-        if (g.phase === 'bidding') E.placeBid(g, E.botBid(g));
-        else E.playCard(g, E.botPlay(g));
+        if (g.phase === 'bidding') E.placeBid(g, E.botBid(g, g.botLevel));
+        else E.playCard(g, E.botPlay(g, g.botLevel));
       });
     } catch (e) { /* stale or a sync error; the next state change reschedules */ }
     render();
@@ -237,7 +242,17 @@
     const L = s.lobby;
     const isHost = L.hostId === ME;
     const n = L.players.length;
-    const sched = n >= 2 ? E.roundSchedule(n) : [];
+    const sched = n >= 2 ? E.roundSchedule(n, L.rules) : [];
+    const full = E.fullRoundCount(Math.max(2, n), L.rules);
+    const wantRounds = +(L.rules.rounds || 0);
+    const roundsValue = wantRounds >= 1 && wantRounds < full ? wantRounds : 0;
+    const peakFor = (k) => Math.ceil(k / 2);
+    const roundOptions = [`<option value="0" ${roundsValue === 0 ? 'selected' : ''}>Full game (${full} rounds)</option>`];
+    for (let k = 1; k < full; k++) {
+      roundOptions.push(`<option value="${k}" ${roundsValue === k ? 'selected' : ''}>${k} round${k > 1 ? 's' : ''} (up to ${peakFor(k)} card${peakFor(k) > 1 ? 's' : ''})</option>`);
+    }
+    const botLevel = BOT_LEVEL_INFO[L.botLevel] ? L.botLevel : 'normal';
+    const hasBots = L.players.some((p) => p.bot);
     $app.innerHTML = `
       <div class="topbar"><span class="title">JERK</span><button class="secondary small" id="leave">Leave</button></div>
       <div class="panel center">
@@ -260,7 +275,16 @@
       <div class="panel">
         <h3>Rules</h3>
         <label class="check"><input type="checkbox" id="follow" ${L.rules.mustFollowSuit ? 'checked' : ''} ${isHost ? '' : 'disabled'}> Must follow suit</label>
-        ${n >= 2 ? `<p class="hint">${n} players: ${sched.length} round${sched.length > 1 ? 's' : ''}, going up to ${E.maxCards(n)} card${E.maxCards(n) > 1 ? 's' : ''}.</p>` : ''}
+        <div class="setting">
+          <label for="rounds">Number of rounds</label>
+          <select id="rounds" ${isHost ? '' : 'disabled'}>${roundOptions.join('')}</select>
+          ${n >= 2 ? `<p class="hint">${n} players: ${sched.length} round${sched.length > 1 ? 's' : ''}, going up to ${Math.max(...sched)} card${Math.max(...sched) > 1 ? 's' : ''} and back down.</p>` : ''}
+        </div>
+        <div class="setting">
+          <label for="botlevel">Bot difficulty</label>
+          <select id="botlevel" ${isHost ? '' : 'disabled'}>${E.BOT_LEVELS.map((lv) => `<option value="${lv}" ${lv === botLevel ? 'selected' : ''}>${BOT_LEVEL_INFO[lv].label}</option>`).join('')}</select>
+          <p class="hint">${BOT_LEVEL_INFO[botLevel].about}${hasBots ? '' : ' Applies to any bots you add.'}</p>
+        </div>
       </div>
       ${isHost ? `<button class="block" id="start" ${n < 2 ? 'disabled' : ''}>Deal the first hand</button>
         ${n < 2 ? '<p class="hint center">Waiting for at least 2 players…</p>' : ''}`
@@ -287,6 +311,10 @@
       ps.push({ id: 'bot-' + Math.random().toString(36).slice(2, 8), name, avatar: '🤖', bot: true });
     });
     document.getElementById('follow').onchange = (e) => act((st) => { st.lobby.rules.mustFollowSuit = e.target.checked; });
+    document.getElementById('rounds').onchange = (e) => act((st) => { if (!st.game) st.lobby.rules.rounds = +e.target.value; });
+    document.getElementById('botlevel').onchange = (e) => act((st) => {
+      if (!st.game && E.BOT_LEVELS.includes(e.target.value)) st.lobby.botLevel = e.target.value;
+    });
     const start = document.getElementById('start');
     if (start) start.onclick = () => act((st) => {
       if (st.game) return;
@@ -294,6 +322,7 @@
       const g = E.newGame(ps.map((p) => p.name), st.lobby.rules);
       g.players = ps.map((p) => (p.bot ? { id: p.id, name: p.name, avatar: p.avatar, bot: true } : { id: p.id, name: p.name, avatar: p.avatar }));
       g.id = Math.random().toString(36).slice(2, 8);
+      g.botLevel = E.BOT_LEVELS.includes(st.lobby.botLevel) ? st.lobby.botLevel : 'normal';
       E.startRound(g);
       st.game = g;
     });
@@ -400,7 +429,8 @@
       <div class="panel info">
         <div class="meta"><div class="big">Round ${g.roundIndex + 1} of ${g.schedule.length}</div>
           <div class="hint">${r.cards} card${r.cards > 1 ? 's' : ''} each · ${who(g.players[g.dealer])} dealt</div>
-          <div class="hint">Bids: ${totalBid} of ${r.cards}</div></div>
+          <div class="hint">Bids: ${totalBid} of ${r.cards}</div>
+          ${g.players.some((p) => p.bot) ? `<div class="hint">🤖 ${(BOT_LEVEL_INFO[g.botLevel] || BOT_LEVEL_INFO.normal).label} bots</div>` : ''}</div>
         ${trumpBox}
       </div>
       <div class="status ${myTurn ? 'mine' : ''}">${status}</div>
