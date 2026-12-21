@@ -213,11 +213,108 @@
     return game.scores.map((s, i) => (s === top ? i : -1)).filter((i) => i >= 0);
   }
 
+  // ---------- Bot players ----------
+  // A simple card-counting-free strategy: estimate how likely each card is to
+  // win a trick, bid the rounded total, then try to take exactly that many.
+
+  // Rough chance that `card` wins a trick, judged from the bot's own hand only.
+  function winChance(game, seat, card) {
+    const r = game.round;
+    const n = game.players.length;
+    const hand = r.hands[seat];
+    const unseen = 52 - hand.length - (r.upCard ? 1 : 0);
+    // Share of the unseen cards that sit in the other players' hands.
+    const f = unseen > 0 ? Math.min(1, ((n - 1) * r.cards) / unseen) : 0;
+    const held = (s, rank) => hand.some((c) => c.suit === s && c.rank === rank) ||
+      (r.upCard && r.upCard.suit === s && r.upCard.rank === rank);
+    let higher = 0;
+    for (let rank = card.rank + 1; rank <= 14; rank++) if (!held(card.suit, rank)) higher++;
+    let p = Math.pow(1 - f, higher);
+    if (r.trump && card.suit === r.trump) {
+      // Long trump suits win late tricks even with small cards.
+      const trumps = hand.filter((c) => c.suit === r.trump).length;
+      p = Math.min(1, p + 0.08 * Math.max(0, trumps - 1));
+    } else if (r.trump) {
+      // Someone may be out of this suit and trump it.
+      const inSuit = hand.filter((c) => c.suit === card.suit).length;
+      p *= Math.max(0.3, 1 - 0.06 * (n - 1) * Math.max(0, r.cards / 4 + inSuit - 2));
+    }
+    return p;
+  }
+
+  function handStrength(game, seat, hand) {
+    const real = game.round.hands[seat];
+    game.round.hands[seat] = hand;
+    const s = hand.reduce((t, c) => t + winChance(game, seat, c), 0);
+    game.round.hands[seat] = real;
+    return s;
+  }
+
+  function botBid(game) {
+    const r = game.round;
+    const seat = r.turn;
+    const n = game.players.length;
+    // Compare this hand with typical hands of the same size (fixed seed, so a
+    // bot always bids the same way on the same cards), then expect about a
+    // fair share of the tricks plus however much stronger this hand is.
+    let seed = 12345;
+    const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const pool = newDeck().filter((c) => !(r.upCard && c.suit === r.upCard.suit && c.rank === r.upCard.rank));
+    let typical = 0;
+    const SAMPLES = 40;
+    for (let k = 0; k < SAMPLES; k++) {
+      typical += handStrength(game, seat, shuffle(pool, rng).slice(0, r.cards)) / SAMPLES;
+    }
+    let est = r.cards / n + handStrength(game, seat, r.hands[seat]) - typical;
+    est = Math.max(0, Math.min(r.cards, Math.round(est)));
+    // Closest legal bid (the dealer rule can forbid one number).
+    const legal = legalBids(game);
+    return legal.slice().sort((a, b) => Math.abs(a - est) - Math.abs(b - est) || a - b)[0];
+  }
+
+  function botPlay(game) {
+    const r = game.round;
+    const seat = r.turn;
+    const n = game.players.length;
+    const legal = legalPlays(game);
+    if (legal.length === 1) return legal[0];
+    const need = r.bids[seat] - r.tricks[seat];
+    const isTrump = (c) => !!r.trump && c.suit === r.trump;
+    // Weakness order: non-trump before trump, then low rank before high.
+    const weak = (a, b) => (isTrump(a) - isTrump(b)) || a.rank - b.rank;
+    const lowest = (cs) => cs.slice().sort(weak)[0];
+    const highest = (cs) => cs.slice().sort(weak).reverse()[0];
+
+    if (r.trick.length === 0) {
+      if (need > 0) {
+        // Lead the card most likely to win.
+        return legal.slice().sort((a, b) => winChance(game, seat, b) - winChance(game, seat, a) || weak(b, a))[0];
+      }
+      return lowest(legal);
+    }
+
+    const wins = (c) => trickWinner(r.trick.concat({ player: seat, card: c }), r.trump) === r.trick.length;
+    const winners = legal.filter(wins);
+    const losers = legal.filter((c) => !wins(c));
+    const last = r.trick.length === n - 1;
+    if (need > 0) {
+      if (!winners.length) return lowest(legal);
+      if (last) return lowest(winners);
+      const led = r.trick[0].card.suit;
+      const following = winners.filter((c) => c.suit === led);
+      // Still others to play: follow with a strong card, or trump in cheaply.
+      return following.length ? highest(following) : lowest(winners);
+    }
+    // Want no more tricks: duck with the highest card that still loses.
+    if (losers.length) return highest(losers);
+    return highest(legal);
+  }
+
   const api = {
     SUITS, SUIT_SYMBOL, SUIT_NAME, DEFAULT_RULES,
     rankLabel, cardId, cardLabel, newDeck, shuffle, maxCards, roundSchedule,
     sortHand, newGame, startRound, legalBids, placeBid, legalPlays, trickWinner,
-    scoreFor, playCard, nextRound, leaders,
+    scoreFor, playCard, nextRound, leaders, botBid, botPlay,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JerkEngine = api;
