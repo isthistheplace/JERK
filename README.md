@@ -4,7 +4,7 @@ A website for playing JERK, our family trick-taking card game, each on your own 
 
 ## How to play on the site
 
-1. One person opens the site, enters a name, picks an avatar and taps **Start a new game**.
+1. One person opens the site, enters a name, picks an avatar and taps **Start a new game**. (Or signs in first, see below.)
 2. Everyone else opens the site, enters their name and the 4-letter game code (or taps the shared invite link).
 3. The host puts the seats in the order people are sitting, picks the number of rounds (and the bot difficulty, if there are bots) and taps **Deal the first hand**.
 4. Bid when it's your turn, then tap a highlighted card to play it. The table at the bottom shows every player's bid, tricks taken and score.
@@ -24,6 +24,17 @@ No bot ever looks at another player's hand or the deck: besides its own cards it
 
 If a phone falls asleep or the page is closed, just open the site again: it rejoins the same game.
 
+## Profiles, photos and stats (optional sign-in)
+
+Signing in is optional. Guests just type a name and pick an emoji. Anyone who taps **Sign in** and creates an account (email + password) gets:
+
+- a saved profile with a photo that everyone at the table sees (an emoji is used if there's no photo),
+- a stats panel on the home screen: games, wins, win rate, best score, average score and how often they make their bid. Stats are saved when a game finishes.
+
+People stay signed in on their phone. Each person can only see and change their own profile and stats.
+
+**One-time setup:** in Supabase, go to Authentication → Sign In / Providers → Email and turn **Confirm email** off. Supabase's free email service only reaches members of your Supabase account, so with confirmation on, family members can't create accounts.
+
 ## Rules used
 
 - Cards dealt go 1, 2, 3 … up to the most each player can get (52 ÷ players, rounded down), then back down to 1. That's the **Full game**.
@@ -42,7 +53,7 @@ If a phone falls asleep or the page is closed, just open the site again: it rejo
 
 ## Online sync
 
-Games are stored in the free Supabase project **JERK** (table `jerk_games`). Each game is one saved record, and the lobby settings (rules, number of rounds, bot difficulty) are saved inside it, so every phone sees the same settings. The keys in `js/config.js` are the public "publishable" key, which is meant to be in a website. Anyone with the site can create or join games, which is fine for a family game. If you blank out the two values in `js/config.js`, the site runs in local test mode, where games only sync between tabs of one browser.
+Games are stored in the free Supabase project **JERK** (table `jerk_games`). Each game is one saved record, and the lobby settings (rules, number of rounds, bot difficulty) are saved inside it, so every phone sees the same settings. Profiles are in `jerk_profiles`, stats in `jerk_results` and photos in the `jerk-photos` storage bucket. The keys in `js/config.js` are the public "publishable" key, which is meant to be in a website. Anyone with the site can create or join games, which is fine for a family game. If you blank out the two values in `js/config.js`, the site runs in local test mode, where games only sync between tabs of one browser.
 
 ## Files
 

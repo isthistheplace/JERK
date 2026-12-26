@@ -13,6 +13,57 @@
     const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
     return {
       name: 'online',
+      auth: {
+        async user() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+        async signUp(email, password) {
+          const { data, error } = await sb.auth.signUp({ email, password });
+          if (error) throw error;
+          if (!data.session) throw new Error('Account made, but Supabase still wants email confirmation. Ask Wyatt to turn off "Confirm email".');
+          return data.user;
+        },
+        async signIn(email, password) {
+          const { data, error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          return data.user;
+        },
+        async sendCode(email) {
+          const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } });
+          if (error) throw error;
+        },
+        async verifyCode(email, token) {
+          const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+          if (error) throw error;
+          return data.user;
+        },
+        async signOut() { await sb.auth.signOut(); },
+        onChange(fn) { sb.auth.onAuthStateChange((_e, session) => fn(session ? session.user : null)); },
+      },
+      async recordResult(r) {
+        const { error } = await sb.from('jerk_results').upsert(r, { onConflict: 'player_id,game_key', ignoreDuplicates: true });
+        if (error) throw error;
+      },
+      async myResults(id) {
+        const { data, error } = await sb.from('jerk_results').select('*').eq('player_id', id);
+        if (error) throw error;
+        return data;
+      },
+      async getProfile(id) {
+        const { data, error } = await sb.from('jerk_profiles').select('id,name,avatar,photo_url').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data;
+      },
+      async saveProfile(p) {
+        const row = { id: p.id, name: p.name, avatar: p.avatar, photo_url: p.photo_url || null, updated_at: new Date().toISOString() };
+        const { error } = await sb.from('jerk_profiles').upsert(row);
+        if (error) throw error;
+        return row;
+      },
+      async uploadPhoto(profileId, blob) {
+        const path = profileId + '/' + Date.now() + '.jpg';
+        const { error } = await sb.storage.from('jerk-photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (error) throw error;
+        return sb.storage.from('jerk-photos').getPublicUrl(path).data.publicUrl;
+      },
       async load(code) {
         const { data, error } = await sb.from(TABLE).select('state,version').eq('code', code).maybeSingle();
         if (error) throw error;
@@ -45,8 +96,38 @@
     const bc = 'BroadcastChannel' in window ? new BroadcastChannel('jerk-local') : null;
     const read = (c) => { const s = localStorage.getItem(key(c)); return s ? JSON.parse(s) : null; };
     const write = (c, rec) => { localStorage.setItem(key(c), JSON.stringify(rec)); if (bc) bc.postMessage(c); };
+    const PKEY = 'jerk:profiles';
+    const readProfiles = () => JSON.parse(localStorage.getItem(PKEY) || '[]');
     return {
       name: 'local',
+      auth: {
+        async user() { const u = sessionStorage.getItem('jerk:localUser'); return u ? JSON.parse(u) : null; },
+        async signUp(email) { return this.signIn(email); },
+        async signIn(email) {
+          const u = { id: 'u' + Array.from(email.toLowerCase()).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36), email };
+          sessionStorage.setItem('jerk:localUser', JSON.stringify(u)); return u;
+        },
+        async sendCode() {},
+        async verifyCode(email) { return this.signIn(email); },
+        async signOut() { sessionStorage.removeItem('jerk:localUser'); },
+        onChange() {},
+      },
+      async getProfile(id) { return readProfiles().find((p) => p.id === id) || null; },
+      async recordResult(r) {
+        const all = JSON.parse(localStorage.getItem('jerk:results') || '[]');
+        if (!all.some((x) => x.player_id === r.player_id && x.game_key === r.game_key)) all.push(r);
+        localStorage.setItem('jerk:results', JSON.stringify(all));
+      },
+      async myResults(id) { return JSON.parse(localStorage.getItem('jerk:results') || '[]').filter((x) => x.player_id === id); },
+      async saveProfile(p) {
+        const all = readProfiles().filter((x) => x.id !== p.id);
+        const row = { id: p.id, name: p.name, avatar: p.avatar, photo_url: p.photo_url || null };
+        all.push(row); localStorage.setItem(PKEY, JSON.stringify(all));
+        return row;
+      },
+      async uploadPhoto(profileId, blob) {
+        return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+      },
       async load(code) { return read(code); },
       async create(code, state) { if (read(code)) return false; write(code, { state, version: 0 }); return true; },
       async cas(code, version, state) {
@@ -127,6 +208,12 @@
       throw new Error('Could not create a game code');
     },
     async exists(code) { return !!(await backend.load(code)); },
+    auth: backend.auth,
+    getProfile: (id) => backend.getProfile(id),
+    recordResult: (r) => backend.recordResult(r),
+    myResults: (id) => backend.myResults(id),
+    saveProfile: (p) => backend.saveProfile(p),
+    uploadPhoto: (id, blob) => backend.uploadPhoto(id, blob),
     Session,
   };
 })();
