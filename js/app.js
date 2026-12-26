@@ -9,23 +9,30 @@
     '🐶', '🐱', '🐰', '🐨', '🦖', '🐢', '🦈', '🐝', '🤠', '👑', '🎩', '😎',
     '🤓', '👻', '🤖', '👽', '🎃', '🍕', '🌮', '🚀'];
 
-  // ---------- identity (kept on this device) ----------
+  // ---------- identity ----------
+  // Signing in is optional. Guests play with a name and emoji kept on this phone;
+  // signed-in players get a saved profile (with photo) and statistics.
   const store = Net.mode === 'local' ? sessionStorage : localStorage; // local mode: one player per tab
-  function myId() {
+  const AUTH_MODE = (window.JERK_CONFIG || {}).AUTH_MODE === 'code' ? 'code' : 'password';
+  function deviceId() {
     let id = store.getItem('jerk:id');
-    if (!id) { id = Math.random().toString(36).slice(2, 10); store.setItem('jerk:id', id); }
+    if (!id) { id = Math.random().toString(36).slice(2, 12); store.setItem('jerk:id', id); }
     return id;
   }
-  const ME = myId();
+  function guestProfile() {
+    let avatar = store.getItem('jerk:avatar');
+    if (!avatar) { avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)]; store.setItem('jerk:avatar', avatar); }
+    return { id: deviceId(), name: store.getItem('jerk:name') || '', avatar, photo_url: null, guest: true };
+  }
+  let user = null;               // signed-in account {id, email}, or null for a guest
+  let profile = guestProfile();  // {id, name, avatar, photo_url}
+  let ME = profile.id;           // player id: account id, or this phone's id for a guest
   const prefs = {
-    get name() { return localStorage.getItem('jerk:name') || ''; },
-    set name(v) { localStorage.setItem('jerk:name', v); },
-    get avatar() { return localStorage.getItem('jerk:avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)]; },
-    set avatar(v) { localStorage.setItem('jerk:avatar', v); },
     get lastCode() { return store.getItem('jerk:code') || ''; },
     set lastCode(v) { if (v) store.setItem('jerk:code', v); else store.removeItem('jerk:code'); },
   };
-  let chosenAvatar = prefs.avatar;
+  // What this player looks like inside a game.
+  const mePlayer = () => ({ id: ME, name: profile.name, avatar: profile.avatar, photo: profile.photo_url || null });
 
   let session = null;
   let showScores = false;
@@ -45,7 +52,14 @@
     const red = c.suit === 'H' || c.suit === 'D' ? ' red' : '';
     return `<div class="card${red} ${extra || ''}" ${attrs || ''}><span class="rank">${E.rankLabel(c.rank)}</span><span class="suit">${E.SUIT_SYMBOL[c.suit]}</span></div>`;
   }
-  const who = (p) => `${esc(p.avatar || '🙂')} ${esc(p.name)}`;
+  const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/|blob:)/.test(u) ? u : null);
+  // Profile picture: the uploaded photo if there is one, otherwise the emoji avatar.
+  function pic(p, cls) {
+    const url = safeUrl(p.photo || p.photo_url);
+    return url ? `<img class="pic ${cls || ''}" src="${esc(url)}" alt="" loading="lazy">`
+      : `<span class="pic emoji ${cls || ''}">${esc(p.avatar || '🙂')}</span>`;
+  }
+  const who = (p) => `${pic(p)}${esc(p.name)}`;
   function setHash(code) { history.replaceState(null, '', code ? '#' + code : location.pathname + location.search); }
   async function act(fn) {
     if (busy) return;
@@ -53,17 +67,181 @@
     try { await session.mutate(fn); } catch (e) { toast(e.message || String(e)); } finally { busy = false; render(); }
   }
 
+  // Crop a chosen photo to a square, shrink it to 256px and make it a JPEG.
+  async function photoToJpeg(file) {
+    let img;
+    try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      img = await new Promise((res, rej) => {
+        const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That file is not a photo we can read'));
+        i.src = URL.createObjectURL(file);
+      });
+    }
+    const w = img.width, h = img.height, side = Math.min(w, h);
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    canvas.getContext('2d').drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+    return new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
+  }
+
+  // ---------- Sign in ----------
+  function logoHTML() { return '<div class="logo"><h1>JERK</h1><div class="suits">♠<span class="r">♥</span>♣<span class="r">♦</span></div></div>'; }
+  function renderSignIn(code) {
+    let creating = false;
+    let codeSentTo = null;
+    const draw = () => {
+      let body;
+      if (AUTH_MODE === 'code' && codeSentTo) {
+        body = `<p class="hint">We emailed a sign-in code to <b>${esc(codeSentTo)}</b>. Type it here, or tap the link in the email.</p>
+          <label for="otp">Code</label>
+          <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" class="code">
+          <button class="block" id="go" style="margin-top:12px">Sign in</button>
+          <div class="center"><button class="link" id="restart">Use a different email</button></div>`;
+      } else {
+        body = `<label for="email">Email</label>
+          <input id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+          ${AUTH_MODE === 'password' ? `<label for="pw" style="margin-top:12px">Password</label>
+          <input id="pw" type="password" autocomplete="${creating ? 'new-password' : 'current-password'}" placeholder="${creating ? 'At least 6 characters' : ''}">` : ''}
+          <button class="block" id="go" style="margin-top:14px">${AUTH_MODE === 'code' ? 'Email me a sign-in code' : creating ? 'Create account' : 'Sign in'}</button>
+          ${AUTH_MODE === 'password' ? `<div class="center" style="margin-top:8px"><button class="link" id="toggle">${creating ? 'I already have an account' : 'New here? Create an account'}</button></div>` : ''}`;
+      }
+      $app.innerHTML = `${logoHTML()}<div class="panel"><h3 class="center">${creating ? 'Create your account' : 'Sign in'}</h3>
+        <p class="hint center">Optional: an account saves your profile photo and your stats.</p>${body}</div>
+        <div class="center"><button class="link" id="guest">Skip, play as a guest</button></div>
+        <p class="mode-note">You stay signed in on this phone.</p>`;
+      document.getElementById('guest').onclick = () => renderHome(code);
+      const go = document.getElementById('go');
+      const t = document.getElementById('toggle');
+      if (t) t.onclick = () => { creating = !creating; draw(); };
+      const rs = document.getElementById('restart');
+      if (rs) rs.onclick = () => { codeSentTo = null; draw(); };
+      const submit = async () => {
+        go.disabled = true;
+        try {
+          let u;
+          if (AUTH_MODE === 'code' && codeSentTo) {
+            u = await Net.auth.verifyCode(codeSentTo, document.getElementById('otp').value.trim());
+          } else {
+            const email = document.getElementById('email').value.trim().toLowerCase();
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Enter a valid email');
+            if (AUTH_MODE === 'code') { await Net.auth.sendCode(email); codeSentTo = email; draw(); return; }
+            const pw = document.getElementById('pw').value;
+            if (creating && pw.length < 6) throw new Error('Use at least 6 characters for the password');
+            u = creating ? await Net.auth.signUp(email, pw) : await Net.auth.signIn(email, pw);
+          }
+          await signedIn(u, code);
+        } catch (e) {
+          let m = e.message || String(e);
+          if (/invalid login/i.test(m)) m = 'Wrong email or password' + (creating ? '' : '. New here? Create an account.');
+          if (/already registered/i.test(m)) m = 'That email already has an account. Sign in instead.';
+          toast(m); go.disabled = false;
+        }
+      };
+      go.onclick = submit;
+      $app.querySelectorAll('input').forEach((i) => i.onkeydown = (e) => { if (e.key === 'Enter') submit(); });
+    };
+    draw();
+  }
+
+  async function signedIn(u, code) {
+    user = u; ME = u.id;
+    profile = await Net.getProfile(u.id);
+    if (!profile) { renderProfileEditor(null, code); return; }
+    if (code) openGame(code);
+    else if (prefs.lastCode) openGame(prefs.lastCode);
+    else renderHome();
+  }
+
+  async function signOut() {
+    if (session) session.stop();
+    session = null; prefs.lastCode = ''; setHash('');
+    await Net.auth.signOut();
+    user = null; profile = guestProfile(); ME = profile.id;
+    renderHome();
+  }
+
+  function renderProfileEditor(existing, code) {
+    // Prefill from the name and avatar this phone used before sign-in existed.
+    const draft = existing ? Object.assign({}, existing)
+      : { id: ME, name: store.getItem('jerk:name') || '', avatar: store.getItem('jerk:avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)], photo_url: null };
+    let newPhoto = null; // Blob waiting to upload
+    let previewUrl = null;
+    const draw = () => {
+      const shown = previewUrl ? Object.assign({}, draft, { photo_url: previewUrl }) : draft;
+      $app.innerHTML = `
+        <div class="topbar"><span class="title">${existing ? 'Edit profile' : 'Set up your profile'}</span>
+          ${existing ? '<button class="secondary small" id="back">Back</button>' : '<button class="secondary small" id="back">Sign out</button>'}</div>
+        <div class="panel center">
+          <div class="photo-edit">${pic(shown, 'xl')}</div>
+          <label class="button-like" for="photo">${shown.photo_url ? 'Change photo' : 'Add a photo'}</label>
+          <input id="photo" type="file" accept="image/*" hidden>
+          ${shown.photo_url ? '<button class="link" id="rmPhoto">Remove photo</button>' : ''}
+        </div>
+        <div class="panel">
+          <label for="name">Name</label>
+          <input id="name" type="text" maxlength="16" autocomplete="nickname" value="${esc(draft.name)}" placeholder="e.g. Grandma">
+          <label style="margin-top:12px">${shown.photo_url ? 'Backup avatar' : 'Avatar'}</label>
+          <div class="avatars">${AVATARS.map((a) => `<button class="av${a === draft.avatar ? ' sel' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+        </div>
+        <button class="block" id="save">Save profile</button>`;
+      const nameEl = document.getElementById('name');
+      nameEl.oninput = () => { draft.name = nameEl.value; };
+      document.getElementById('back').onclick = () => (existing ? renderHome(code) : signOut());
+      $app.querySelectorAll('.av').forEach((b) => b.onclick = () => { draft.avatar = b.dataset.av; draw(); });
+      document.getElementById('photo').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try {
+          newPhoto = await photoToJpeg(f);
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          previewUrl = URL.createObjectURL(newPhoto);
+          draw();
+        } catch (err) { toast(err.message || 'Could not read that photo'); }
+      };
+      const rm = document.getElementById('rmPhoto');
+      if (rm) rm.onclick = () => { newPhoto = null; previewUrl = null; draft.photo_url = null; draw(); };
+      document.getElementById('save').onclick = async (e) => {
+        const name = draft.name.trim();
+        if (!name) { toast('Enter a name'); nameEl.focus(); return; }
+        e.target.disabled = true; e.target.textContent = 'Saving…';
+        try {
+          draft.id = ME;
+          if (newPhoto) draft.photo_url = await Net.uploadPhoto(draft.id, newPhoto);
+          draft.name = name;
+          const saved = await Net.saveProfile(draft);
+          profile = saved;
+          if (code) openGame(code); else renderHome();
+        } catch (err) {
+          toast('Could not save profile: ' + (err.message || err));
+          e.target.disabled = false; e.target.textContent = 'Save profile';
+        }
+      };
+    };
+    draw();
+  }
+
   // ---------- Home ----------
   function renderHome(prefillCode) {
     const code = prefillCode || '';
+    if (user && !profile) { renderProfileEditor(null, code); return; }
+    const who = user
+      ? `<div class="panel me-bar">
+          ${pic(profile, 'lg')}
+          <div class="me-name"><div class="hint">Playing as</div><b>${esc(profile.name)}</b></div>
+          <button class="secondary small" id="editProfile">Edit</button>
+          <button class="secondary small" id="signOut">Sign out</button>
+        </div>
+        <div class="panel" id="stats"><h3>Your stats</h3><p class="hint">Loading…</p></div>`
+      : `<div class="panel">
+          <label for="name">Your name</label>
+          <input id="name" type="text" maxlength="16" autocomplete="nickname" value="${esc(profile.name)}" placeholder="e.g. Grandma">
+          <label style="margin-top:12px">Pick your avatar</label>
+          <div class="avatars">${AVATARS.map((a) => `<button class="av${a === profile.avatar ? ' sel' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+          <div class="center" style="margin-top:10px"><button class="link" id="signIn">Sign in to use a profile photo and keep stats</button></div>
+        </div>`;
     $app.innerHTML = `
-      <div class="logo"><h1>JERK</h1><div class="suits">♠<span class="r">♥</span>♣<span class="r">♦</span></div></div>
-      <div class="panel">
-        <label for="name">Your name</label>
-        <input id="name" type="text" maxlength="16" autocomplete="nickname" value="${esc(prefs.name)}" placeholder="e.g. Grandma">
-        <label style="margin-top:12px">Pick your avatar</label>
-        <div class="avatars">${AVATARS.map((a) => `<button class="av${a === chosenAvatar ? ' sel' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
-      </div>
+      ${logoHTML()}
+      ${who}
       <div class="panel">
         <button id="create" class="block">Start a new game</button>
         <div class="or">or join a game</div>
@@ -74,28 +252,38 @@
         ${prefs.lastCode && !code ? `<div class="center" style="margin-top:10px"><button class="link" id="rejoin">Rejoin game ${esc(prefs.lastCode)}</button></div>` : ''}
       </div>
       <p class="mode-note">${Net.mode === 'local' ? 'Local test mode: games only sync between tabs in this browser.' : 'Everyone joins from their own phone with the game code.'}</p>`;
-    const nameEl = document.getElementById('name');
-    $app.querySelectorAll('.av').forEach((b) => b.onclick = () => {
-      chosenAvatar = b.dataset.av; prefs.avatar = chosenAvatar;
-      $app.querySelectorAll('.av').forEach((x) => x.classList.toggle('sel', x === b));
-    });
-    const needName = () => {
+    // A guest must type a name before starting or joining.
+    const ready = () => {
+      if (user) return true;
+      const nameEl = document.getElementById('name');
       const n = nameEl.value.trim();
-      if (!n) { toast('Enter your name first'); nameEl.focus(); return null; }
-      prefs.name = n; prefs.avatar = chosenAvatar; return n;
+      if (!n) { toast('Enter your name first'); nameEl.focus(); return false; }
+      profile.name = n; store.setItem('jerk:name', n);
+      return true;
     };
+    if (user) {
+      document.getElementById('editProfile').onclick = () => renderProfileEditor(profile, code);
+      document.getElementById('signOut').onclick = signOut;
+      loadStats();
+    } else {
+      $app.querySelectorAll('.av').forEach((b) => b.onclick = () => {
+        profile.avatar = b.dataset.av; store.setItem('jerk:avatar', profile.avatar);
+        $app.querySelectorAll('.av').forEach((x) => x.classList.toggle('sel', x === b));
+      });
+      document.getElementById('signIn').onclick = () => renderSignIn(code);
+    }
     document.getElementById('create').onclick = async () => {
-      const name = needName(); if (!name) return;
+      if (!ready()) return;
       try {
         const code = await Net.createGame({
-          lobby: { hostId: ME, players: [{ id: ME, name, avatar: chosenAvatar }], rules: { mustFollowSuit: true } },
+          lobby: { hostId: ME, players: [mePlayer()], rules: { mustFollowSuit: true } },
           game: null,
         });
         openGame(code);
       } catch (e) { toast('Could not create game: ' + (e.message || e)); }
     };
     const join = async (c) => {
-      const name = needName(); if (!name) return;
+      if (!ready()) return;
       c = (c || '').trim().toUpperCase();
       if (!/^[A-Z]{4}$/.test(c)) { toast('Game codes are 4 letters'); return; }
       try {
@@ -109,6 +297,42 @@
     if (rj) rj.onclick = () => join(prefs.lastCode);
   }
 
+  // ---------- Statistics (signed-in players only) ----------
+  async function loadStats() {
+    const box = document.getElementById('stats');
+    let rows = [];
+    try { rows = await Net.myResults(ME); } catch (e) { if (box) box.innerHTML = '<h3>Your stats</h3><p class="hint">Could not load stats right now.</p>'; return; }
+    if (!document.getElementById('stats')) return;
+    if (!rows.length) { box.innerHTML = '<h3>Your stats</h3><p class="hint">Finish a game while signed in and your stats show up here.</p>'; return; }
+    const games = rows.length;
+    const wins = rows.filter((r) => r.won).length;
+    const best = Math.max(...rows.map((r) => r.score));
+    const avg = Math.round(rows.reduce((a, r) => a + r.score, 0) / games);
+    const rounds = rows.reduce((a, r) => a + r.rounds, 0);
+    const made = rows.reduce((a, r) => a + r.bids_made, 0);
+    const pct = (x, y) => (y ? Math.round((100 * x) / y) + '%' : '–');
+    const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+    box.innerHTML = `<h3>Your stats</h3><div class="stats">
+      ${stat(games, 'games')}${stat(wins, 'wins')}${stat(pct(wins, games), 'win rate')}
+      ${stat(best, 'best score')}${stat(avg, 'avg score')}${stat(pct(made, rounds), 'bids made')}</div>`;
+  }
+  const recorded = new Set();
+  function maybeRecordResult(s) {
+    const g = s.game;
+    if (!user || !g || g.phase !== 'gameOver') return;
+    const i = g.players.findIndex((p) => p.id === ME);
+    const key = session.code + ':' + g.id;
+    if (i < 0 || recorded.has(key)) return;
+    recorded.add(key);
+    Net.recordResult({
+      player_id: ME, game_key: key, score: g.scores[i], won: E.leaders(g).includes(i),
+      players: g.players.length, rounds: g.history.length,
+      bids_made: g.history.filter((h) => h.points[i] > 0).length,
+    }).catch(() => recorded.delete(key));
+  }
+
+  const sameLook = (a, b) => a.name === b.name && a.avatar === b.avatar && (a.photo || null) === (b.photo || null);
+
   async function openGame(code) {
     if (session) session.stop();
     session = new Net.Session(code);
@@ -116,28 +340,32 @@
     try { await session.start(); } catch (e) { toast(e.message); session = null; prefs.lastCode = ''; setHash(''); renderHome(); return; }
     prefs.lastCode = code;
     setHash(code);
-    // Join the lobby (or update name/avatar) if the game hasn't started.
+    // Join the lobby, or refresh my name/photo if I already have a seat.
     const s = session.state;
-    const inLobby = s.lobby.players.some((p) => p.id === ME);
-    const inGame = s.game && s.game.players.some((p) => p.id === ME);
-    if (!s.game && (!inLobby || needsProfileUpdate(s))) {
+    const me = mePlayer();
+    const inLobby = s.lobby.players.find((p) => p.id === ME);
+    const inGame = s.game && s.game.players.find((p) => p.id === ME);
+    if (!s.game && (!inLobby || !sameLook(inLobby, me))) {
       await act((st) => {
         if (st.game) return;
-        const me = st.lobby.players.find((p) => p.id === ME);
-        if (me) { me.name = prefs.name; me.avatar = prefs.avatar; }
+        const seat = st.lobby.players.find((p) => p.id === ME);
+        if (seat) Object.assign(seat, me);
         else {
           if (st.lobby.players.length >= 52) throw new Error('This game is full (52 players)');
-          st.lobby.players.push({ id: ME, name: prefs.name, avatar: prefs.avatar });
+          st.lobby.players.push(me);
         }
+      });
+    } else if (inGame && !sameLook(inGame, me)) {
+      await act((st) => {
+        [st.lobby.players, st.game ? st.game.players : []].forEach((ps) => {
+          const seat = ps.find((p) => p.id === ME);
+          if (seat) Object.assign(seat, me);
+        });
       });
     } else if (s.game && !inGame) {
       toast('This game already started. You are watching.');
     }
     render();
-  }
-  function needsProfileUpdate(s) {
-    const me = s.lobby.players.find((p) => p.id === ME);
-    return me && prefs.name && (me.name !== prefs.name || me.avatar !== prefs.avatar);
   }
   function leave() {
     if (session) session.stop();
@@ -145,6 +373,7 @@
   }
 
   function onState(s) {
+    maybeRecordResult(s);
     // Trigger the shuffle animation whenever a new deal appears.
     if (s.game && s.game.round) {
       const key = s.game.id + ':' + s.game.roundIndex;
@@ -245,7 +474,7 @@
       if (st.game) return;
       const ps = st.lobby.players;
       const g = E.newGame(ps.map((p) => p.name), st.lobby.rules);
-      g.players = ps.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
+      g.players = ps.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, photo: p.photo || null }));
       g.id = Math.random().toString(36).slice(2, 8);
       E.startRound(g);
       st.game = g;
@@ -412,12 +641,16 @@
   }
 
   // ---------- boot ----------
-  const hashCode = location.hash.replace('#', '').toUpperCase();
-  if (/^[A-Z]{4}$/.test(hashCode) && prefs.name) {
-    openGame(hashCode);
-  } else if (!hashCode && prefs.lastCode && prefs.name) {
-    openGame(prefs.lastCode);
-  } else {
-    renderHome(/^[A-Z]{4}$/.test(hashCode) ? hashCode : '');
-  }
+  (async () => {
+    const hashCode = location.hash.replace('#', '').toUpperCase();
+    const code = /^[A-Z]{4}$/.test(hashCode) ? hashCode : '';
+    let u = null;
+    try { u = await Net.auth.user(); } catch (e) { /* offline: show sign-in */ }
+    if (u) {
+      try { await signedIn(u, code); return; } catch (e) { toast(e.message || String(e)); user = null; profile = guestProfile(); ME = profile.id; }
+    }
+    // Guest: go straight back into a game if we know the code and the name.
+    if (profile.name && (code || prefs.lastCode)) openGame(code || prefs.lastCode);
+    else renderHome(code);
+  })();
 })();

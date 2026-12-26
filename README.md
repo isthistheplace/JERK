@@ -4,13 +4,24 @@ A website for playing JERK, our family trick-taking card game, each on your own 
 
 ## How to play on the site
 
-1. One person opens the site, enters a name, picks an avatar and taps **Start a new game**.
+1. One person opens the site, enters a name, picks an avatar and taps **Start a new game**. (Or signs in first, see below.)
 2. Everyone else opens the site, enters their name and the 4-letter game code (or taps the shared invite link).
 3. The host puts the seats in the order people are sitting and taps **Deal the first hand**.
 4. Bid when it's your turn, then tap a highlighted card to play it. The table at the bottom shows every player's bid, tricks taken and score.
 5. After each round anyone can tap **Deal round N** to continue. **Scoreboard** shows the full history.
 
 If a phone falls asleep or the page is closed, just open the site again: it rejoins the same game.
+
+## Profiles, photos and stats (optional sign-in)
+
+Signing in is optional. Guests just type a name and pick an emoji. Anyone who taps **Sign in** and creates an account (email + password) gets:
+
+- a saved profile with a photo that everyone at the table sees (an emoji is used if there's no photo),
+- a stats panel on the home screen: games, wins, win rate, best score, average score and how often they make their bid. Stats are saved when a game finishes.
+
+People stay signed in on their phone. Each person can only see and change their own profile and stats.
+
+**One-time setup:** in Supabase, go to Authentication → Sign In / Providers → Email and turn **Confirm email** off. Supabase's free email service only reaches members of your Supabase account, so with confirmation on, family members can't create accounts.
 
 ## Rules used
 
@@ -29,7 +40,7 @@ If a phone falls asleep or the page is closed, just open the site again: it rejo
 
 ## Online sync
 
-Games are stored in the free Supabase project **JERK** (table `jerk_games`). The keys in `js/config.js` are the public "publishable" key, which is meant to be in a website. Anyone with the site can create or join games, which is fine for a family game. If you blank out the two values in `js/config.js`, the site runs in local test mode, where games only sync between tabs of one browser.
+Games are stored in the free Supabase project **JERK** (table `jerk_games`). Profiles are in `jerk_profiles`, stats in `jerk_results` and photos in the `jerk-photos` storage bucket. The keys in `js/config.js` are the public "publishable" key, which is meant to be in a website. Anyone with the site can create or join games, which is fine for a family game. If you blank out the two values in `js/config.js`, the site runs in local test mode, where games only sync between tabs of one browser.
 
 ## Files
 
