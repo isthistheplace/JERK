@@ -12,7 +12,7 @@ A website for playing JERK, our family trick-taking card game, each on your own 
 
 ### Playing with bots
 
-In the lobby the host can tap **🤖 Add a bot player** to fill a seat with a computer player (tap it again for more). Bots sit in the seat order like everyone else, so the arrows move them and ✕ removes them. During the game a bot bids and plays on its own after a short pause: it bids how many tricks its hand looks good for, then tries to take exactly that many.
+In the lobby the host can tap **Add a bot player** to fill a seat with a computer player (tap it again for more). Bots sit in the seat order like everyone else, so the arrows move them and ✕ removes them. During the game a bot bids and plays on its own after a short pause: it bids how many tricks its hand looks good for, then tries to take exactly that many.
 
 The host picks one **Bot difficulty** for all the bots in the game:
 
@@ -45,9 +45,11 @@ People stay signed in on their phone. Each person can only see and change their 
 - Make your bid exactly: 10 + your bid. Miss it (over or under): 0.
 - 2 to 52 players.
 
+At the table, the small label on each player's picture is tricks taken / bid. The bars beside the round number show every round's hand size: blue for bids you made, red for ones you missed.
+
 ## Putting it on GitHub Pages
 
-1. Create a new repository on GitHub (for example `jerk`) and upload everything in this folder (`index.html`, `css/`, `js/`, `.nojekyll`).
+1. Create a new repository on GitHub (for example `jerk`) and upload everything in this folder (`index.html`, `css/`, `js/`, `fonts/`, `.nojekyll`).
 2. In the repository go to **Settings → Pages**, set **Source** to **Deploy from a branch**, pick the `main` branch and the `/ (root)` folder, and save.
 3. After a minute the site is live at `https://<your-username>.github.io/jerk/`. Share that link with the family.
 
@@ -58,7 +60,9 @@ Games are stored in the free Supabase project **JERK** (table `jerk_games`). Eac
 ## Files
 
 - `index.html`: the page
-- `css/style.css`: the look, including the shuffle and deal animations
+- `css/style.css`: the look, including the shuffle and deal animations. The page turns yellow when it's your turn and blue while you wait.
+- `js/art.js`: the drawings (suits, J/Q/K faces and the Jack mascot)
+- `fonts/`: Bowlby One and Rubik, both free under the Open Font License
 - `js/engine.js`: the game rules (deck, dealing schedule, bidding, tricks, scoring) and the bot players' strategy at each difficulty
 - `js/net.js`: syncing game state between phones
 - `js/app.js`: the screens
