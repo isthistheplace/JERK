@@ -193,3 +193,26 @@ table.summary th:first-child, table.summary td:first-child { text-align: left; }
 .hand .card.dealt { animation: dealin .35s ease-out both; animation-delay: calc(var(--k) * 0.06s); }
 @keyframes dealin { from { transform: translateY(-120px) rotate(-12deg) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .back, .hand .card.dealt { animation: none; } }
+
+/* ---------- Profiles & photos ---------- */
+.pic { display: inline-block; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 6px; flex: none; }
+.pic.emoji { text-align: center; line-height: 22px; font-size: 17px; }
+.pic.lg { width: 56px; height: 56px; line-height: 56px; font-size: 36px; margin: 0; }
+.pic.xl { width: 128px; height: 128px; line-height: 128px; font-size: 80px; margin: 0 auto 10px; display: block; }
+img.pic { background: rgba(255,255,255,.15); box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+.pic.emoji.lg, .pic.emoji.xl { background: rgba(255,255,255,.1); }
+.players td .pic { width: 26px; height: 26px; line-height: 26px; }
+.play .pic { width: 18px; height: 18px; line-height: 18px; font-size: 13px; margin-right: 3px; }
+.shuffle-text .pic { width: 34px; height: 34px; line-height: 34px; font-size: 26px; }
+.profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; margin-top: 10px; }
+.ptile { display: flex; flex-direction: column; align-items: center; gap: 6px; background: rgba(255,255,255,.08); box-shadow: none; color: var(--ink); padding: 12px 6px; font-weight: 600; }
+.ptile span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptile.new { border: 2px dashed rgba(255,255,255,.3); }
+.me-bar { display: flex; align-items: center; gap: 12px; }
+.me-bar .me-name { flex: 1; min-width: 0; }
+.me-bar .me-name b { font-size: 20px; }
+.button-like { display: inline-block; background: var(--gold); color: #2b2100; font-weight: 700; padding: 10px 16px; border-radius: 10px; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 16px; box-shadow: 0 3px 0 #b88a1c; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: rgba(255,255,255,.07); border-radius: 10px; padding: 8px 4px; text-align: center; }
+.stat b { display: block; font-size: 22px; color: var(--gold); }
+.stat span { font-size: 12px; color: var(--muted); }
