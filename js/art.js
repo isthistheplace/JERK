@@ -2,7 +2,7 @@
 // (Suits are drawn instead of typed because some phones turn ♥ and ♠ into emoji.)
 (function () {
   'use strict';
-  const INK = '#17151f', RED = '#db2b1f', BLUE = '#2546c8', YEL = '#ffc52e', PAPER = '#fffdf6';
+  const INK = '#22252d', RED = '#b5402f', BLUE = '#35588a', YEL = '#e8c36a', PAPER = '#fffdf6';
 
   const SUIT_PATH = {
     H: '<path d="M12 21.5C5 15.5 2 11.8 2 7.9 2 4.9 4.2 3 6.8 3 9 3 11 4.2 12 6.4 13 4.2 15 3 17.2 3 19.8 3 22 4.9 22 7.9 22 11.8 19 15.5 12 21.5Z"/>',

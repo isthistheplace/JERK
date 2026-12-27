@@ -60,7 +60,7 @@ Games are stored in the free Supabase project **JERK** (table `jerk_games`). Eac
 ## Files
 
 - `index.html`: the page
-- `css/style.css`: the look, including the shuffle and deal animations. The page turns yellow when it's your turn and blue while you wait.
+- `css/style.css`: the look, including the shuffle and deal animations. When it's your turn, the message above the table and the cards you can play are marked in gold.
 - `js/art.js`: the drawings (suits, J/Q/K faces and the Jack mascot)
 - `fonts/`: Bowlby One and Rubik, both free under the Open Font License
 - `js/engine.js`: the game rules (deck, dealing schedule, bidding, tricks, scoring) and the bot players' strategy at each difficulty

@@ -55,19 +55,13 @@
     t.textContent = msg; t.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2800);
   }
-  // The page colour says where you are: yellow at home and whenever it is your
-  // turn, blue while you wait.
-  function scene(name) {
-    if (document.body.dataset.scene === name) return;
-    document.body.dataset.scene = name;
-    const m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.content = name === 'home' || name === 'turn' ? '#ffc52e' : '#2546c8';
-  }
+  // Tells the stylesheet which screen this is, and when it is your turn.
+  function scene(name) { document.body.dataset.scene = name; }
   function cardHTML(c, extra, attrs) {
     if (!c) return '';
     const red = c.suit === 'H' || c.suit === 'D';
     const label = E.rankLabel(c.rank);
-    const middle = 'JQK'.includes(label) ? Art.court(label, red ? '#db2b1f' : '#2546c8') : Art.suit(c.suit, 'big');
+    const middle = 'JQK'.includes(label) ? Art.court(label, red ? '#b5402f' : '#35588a') : Art.suit(c.suit, 'big');
     return `<div class="card${red ? ' red' : ''} ${extra || ''}" role="img" aria-label="${label} of ${E.SUIT_NAME[c.suit]}" ${attrs || ''}><span class="idx"><span class="rank">${label}</span>${Art.suit(c.suit)}</span>${middle}</div>`;
   }
   // The shape of a game: one bar per round, as tall as the hand is big.
