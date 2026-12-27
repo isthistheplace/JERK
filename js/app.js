@@ -127,7 +127,8 @@
           ${AUTH_MODE === 'password' ? `<label for="pw" style="margin-top:12px">Password</label>
           <input id="pw" type="password" autocomplete="${creating ? 'new-password' : 'current-password'}" placeholder="${creating ? 'At least 6 characters' : ''}">` : ''}
           <button class="block" id="go" style="margin-top:14px">${AUTH_MODE === 'code' ? 'Email me a sign-in code' : creating ? 'Create account' : 'Sign in'}</button>
-          ${AUTH_MODE === 'password' ? `<div class="center" style="margin-top:8px"><button class="link" id="toggle">${creating ? 'I already have an account' : 'New here? Create an account'}</button></div>` : ''}`;
+          ${AUTH_MODE === 'password' ? `<div class="center" style="margin-top:8px"><button class="link" id="toggle">${creating ? 'I already have an account' : 'New here? Create an account'}</button></div>
+          ${creating ? '' : '<div class="center"><button class="link" id="forgot">Forgot your password?</button></div>'}` : ''}`;
       }
       $app.innerHTML = `${logoHTML()}<div class="panel"><h3>${creating ? 'Create your account' : 'Sign in'}</h3>
         <p class="hint">Optional: an account saves your profile photo and your stats.</p>${body}</div>
@@ -137,6 +138,8 @@
       const go = document.getElementById('go');
       const t = document.getElementById('toggle');
       if (t) t.onclick = () => { creating = !creating; draw(); };
+      const fg = document.getElementById('forgot');
+      if (fg) fg.onclick = () => renderForgot(code, document.getElementById('email').value.trim());
       const rs = document.getElementById('restart');
       if (rs) rs.onclick = () => { codeSentTo = null; draw(); };
       const submit = async () => {
@@ -165,6 +168,76 @@
       $app.querySelectorAll('input').forEach((i) => i.onkeydown = (e) => { if (e.key === 'Enter') submit(); });
     };
     draw();
+  }
+
+  // Ask for a password reset email.
+  function renderForgot(code, email) {
+    scene('home');
+    $app.innerHTML = `${logoHTML()}<div class="panel"><h3>Reset your password</h3>
+      <p class="hint">We'll email you a link to choose a new one.</p>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(email || '')}">
+      <button class="block" id="go" style="margin-top:14px">Email me a reset link</button></div>
+      <div class="center"><button class="link" id="back">Back to sign in</button></div>`;
+    document.getElementById('back').onclick = () => renderSignIn(code);
+    const input = document.getElementById('email');
+    const go = document.getElementById('go');
+    const submit = async () => {
+      if (go.disabled) return;
+      const to = input.value.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { toast('Enter a valid email'); return; }
+      go.disabled = true;
+      try {
+        await Net.auth.sendReset(to);
+        // Same words whether or not the account exists, so this can't be used to look people up.
+        $app.innerHTML = `${logoHTML()}<div class="panel"><h3>Check your email</h3>
+          <p>If <b>${esc(to)}</b> has a JERK account, a reset link is on its way.</p>
+          <p class="hint">It can take a few minutes. Look in your spam folder too, and use the newest email if you asked more than once.</p></div>
+          <div class="center"><button class="link" id="back">Back to sign in</button></div>`;
+        document.getElementById('back').onclick = () => renderSignIn(code);
+      } catch (e) {
+        let m = e.message || String(e);
+        if (e.code === 'email_address_not_authorized' || /not authorized|error sending/i.test(m)) m = "The site couldn't send that email. Ask Wyatt to check the email setup.";
+        else if (e.status === 429) m = 'Too many reset emails just now. Wait a bit and try again.';
+        toast(m); go.disabled = false;
+      }
+    };
+    go.onclick = submit;
+    input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  }
+
+  // Shown after tapping the link in a reset email, which has already signed the person in.
+  function renderNewPassword(u) {
+    scene('home');
+    $app.innerHTML = `${logoHTML()}<div class="panel"><h3>Choose a new password</h3>
+      <p class="hint">For ${esc(u.email)}</p>
+      <input type="email" autocomplete="username" value="${esc(u.email)}" hidden>
+      <label for="pw">New password</label>
+      <input id="pw" type="password" autocomplete="new-password" placeholder="At least 6 characters">
+      <label for="pw2" style="margin-top:12px">Type it again</label>
+      <input id="pw2" type="password" autocomplete="new-password">
+      <button class="block" id="go" style="margin-top:14px">Save new password</button></div>`;
+    const pw = document.getElementById('pw'), pw2 = document.getElementById('pw2');
+    const go = document.getElementById('go');
+    let saved = false;
+    const submit = async () => {
+      if (go.disabled) return;
+      if (pw.value.length < 6) { toast('Use at least 6 characters for the password'); return; }
+      if (pw.value !== pw2.value) { toast("Those passwords don't match"); return; }
+      go.disabled = true;
+      try {
+        if (!saved) { await Net.auth.setPassword(pw.value); saved = true; }
+        await signedIn(u, '');
+        toast('Your new password is saved');
+      } catch (e) {
+        let m = e.message || String(e);
+        if (/session/i.test(m)) m = 'That reset link has run out. Ask for a new one.';
+        toast(m); go.disabled = false;
+      }
+    };
+    go.onclick = submit;
+    pw.onkeydown = (e) => { if (e.key === 'Enter') pw2.focus(); };
+    pw2.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
   }
 
   async function signedIn(u, code) {
@@ -775,6 +848,13 @@
     const code = /^[A-Z]{4}$/.test(hashCode) ? hashCode : '';
     let u = null;
     try { u = await Net.auth.user(); } catch (e) { /* offline: show sign-in */ }
+    if (Net.auth.emailLink) setHash(''); // don't leave the link's details in the address bar
+    if (Net.auth.emailLink === 'recovery' && u) { renderNewPassword(u); return; }
+    if (Net.auth.emailLink && !u) {
+      renderForgot('');
+      toast('That link has run out or was already used. Ask for a new one.');
+      return;
+    }
     if (u) {
       try { await signedIn(u, code); return; } catch (e) { toast(e.message || String(e)); user = null; profile = guestProfile(); ME = profile.id; }
     }

@@ -10,10 +10,16 @@
 
   // ---------- Supabase backend ----------
   function supabaseBackend() {
+    // Links in password reset emails come back with their result after the '#'.
+    // Read it before createClient, which signs the person in and clears it.
+    const link = new URLSearchParams(location.hash.slice(1));
+    const emailLink = link.get('type') === 'recovery' && link.has('access_token') ? 'recovery'
+      : link.has('error_code') || link.has('error_description') ? 'failed' : null;
     const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
     return {
       name: 'online',
       auth: {
+        emailLink,
         async user() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
         async signUp(email, password) {
           const { data, error } = await sb.auth.signUp({ email, password });
@@ -32,6 +38,15 @@
         },
         async verifyCode(email, token) {
           const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+          if (error) throw error;
+          return data.user;
+        },
+        async sendReset(email) {
+          const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+          if (error) throw error;
+        },
+        async setPassword(password) {
+          const { data, error } = await sb.auth.updateUser({ password });
           if (error) throw error;
           return data.user;
         },
@@ -107,7 +122,10 @@
           const u = { id: 'u' + Array.from(email.toLowerCase()).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36), email };
           sessionStorage.setItem('jerk:localUser', JSON.stringify(u)); return u;
         },
+        emailLink: null,
         async sendCode() {},
+        async sendReset() {},
+        async setPassword() { return this.user(); },
         async verifyCode(email) { return this.signIn(email); },
         async signOut() { sessionStorage.removeItem('jerk:localUser'); },
         onChange() {},
