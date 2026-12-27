@@ -33,7 +33,14 @@ Signing in is optional. Guests just type a name and pick an emoji. Anyone who ta
 
 People stay signed in on their phone. Each person can only see and change their own profile and stats.
 
+**Forgot your password?** on the sign-in screen emails a link that opens the site and asks for a new password.
+
 **One-time setup:** in Supabase, go to Authentication → Sign In / Providers → Email and turn **Confirm email** off. Supabase's free email service only reaches members of your Supabase account, so with confirmation on, family members can't create accounts.
+
+**For password resets to work**, two more one-time settings in Supabase:
+
+1. Authentication → URL Configuration: set **Site URL** to the live site, `https://isthistheplace.github.io/JERK/`. Reset links open there.
+2. Authentication → Emails → SMTP Settings: turn on custom SMTP so emails reach people outside your Supabase account. A free Gmail account works: host `smtp.gmail.com`, port `465`, the Gmail address as both username and sender, and a [Google app password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification). Type the app password only into Supabase, never into this repository.
 
 ## Rules used
 
